@@ -1,0 +1,325 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no" />
+<title>Guide Vision 调试台</title>
+<style>
+  :root { color-scheme: dark; }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0; background: #0b0f14; color: #e8f0f8;
+    font-family: -apple-system, BlinkMacSystemFont, "PingFang SC", "Microsoft YaHei", sans-serif;
+  }
+  .wrap { max-width: 980px; margin: 0 auto; padding: 12px 12px 28px; }
+  h1 { font-size: 18px; margin: 4px 0 10px; font-weight: 600; letter-spacing: 1px; }
+  h1 span { font-size: 12px; color: #7d8fa1; font-weight: 400; margin-left: 8px; }
+  .stage { position: relative; background: #000; border-radius: 12px; overflow: hidden; }
+  video, canvas { display: block; width: 100%; height: auto; }
+  canvas { position: absolute; inset: 0; }
+  .hud {
+    position: absolute; left: 8px; top: 8px; font-size: 12px; line-height: 1.6;
+    background: rgba(0,0,0,.55); padding: 6px 9px; border-radius: 8px; color: #cfe2f3;
+  }
+  .bar { display: flex; flex-wrap: wrap; gap: 8px; margin: 10px 0; align-items: center; }
+  button {
+    background: #1d2734; color: #e8f0f8; border: 1px solid #33414f;
+    border-radius: 10px; padding: 10px 16px; font-size: 14px; cursor: pointer;
+  }
+  button.primary { background: #35d07f; color: #06120b; border-color: #35d07f; font-weight: 700; }
+  button.on { background: #10301f; border-color: #35d07f; }
+  label { font-size: 13px; color: #9fb0c0; display: flex; align-items: center; gap: 6px; }
+  input[type=number] {
+    width: 72px; background: #0d1319; color: #e8f0f8; border: 1px solid #2a3644;
+    border-radius: 8px; padding: 8px;
+  }
+  .speech {
+    margin-top: 12px; padding: 16px; border-radius: 12px; border: 1px solid #263140;
+    background: #131a22; font-size: 22px; line-height: 1.6; min-height: 62px;
+  }
+  .speech.lv-high { border-color: #b4383c; background: #2a1417; }
+  .speech.lv-mid { border-color: #8a6d24; background: #241d0d; }
+  .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 8px; margin-top: 10px; }
+  .cell { background: #131a22; border: 1px solid #202b36; border-radius: 10px; padding: 10px; font-size: 12px; }
+  .cell b { display: block; color: #7d8fa1; font-weight: 400; margin-bottom: 4px; }
+  .cell span { font-size: 15px; }
+  pre { background: #0d1319; border: 1px solid #1c2733; border-radius: 10px; padding: 10px;
+        font-size: 11px; color: #8ea3b8; overflow: auto; max-height: 220px; margin-top: 10px; }
+  .note { font-size: 12px; color: #6d7f90; line-height: 1.7; margin-top: 10px; }
+  .hint { font-size: 12px; color: #6d7f90; }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <h1>Guide Vision 调试台<span>仅用于验证算法与延迟，不作为出行工具</span></h1>
+
+  <div class="stage">
+    <video id="video" playsinline muted></video>
+    <canvas id="overlay"></canvas>
+    <div class="hud" id="hud">未开始</div>
+  </div>
+
+  <div class="bar">
+    <button id="btnStart" class="primary">开始</button>
+    <button id="btnStop">停止</button>
+    <button id="btnVoice" class="on">语音：开</button>
+    <button id="btnTestVoice">试听语音</button>
+    <label>相机高度 <input id="camHeight" type="number" step="0.05" value="1.45" /> 米</label>
+    <label><input id="chkBeep" type="checkbox" checked /> 提示音</label>
+  </div>
+
+  <div class="speech" id="speech">点“开始”后授权摄像头，服务端会逐帧返回路况。</div>
+
+  <div class="grid">
+    <div class="cell"><b>帧率</b><span id="mFps">-</span></div>
+    <div class="cell"><b>服务端耗时</b><span id="mLatency">-</span></div>
+    <div class="cell"><b>风险等级</b><span id="mAlert">-</span></div>
+    <div class="cell"><b>建议方向</b><span id="mSuggest">-</span></div>
+    <div class="cell"><b>正前可通行</b><span id="mFront">-</span></div>
+    <div class="cell"><b>最近障碍</b><span id="mNearest">-</span></div>
+  </div>
+
+  <pre id="raw">{}</pre>
+
+  <div class="note">
+    说明：这是浏览器调试页，真正要装到手机上的是 android/ 里的 CameraX 工程。<br />
+    台阶、路沿、坑洞是深度图上的启发式提示，只能作为参考；红绿灯颜色需要灯框完整进入画面。<br />
+    本页只做技术验证，不提供导航与避障承诺。
+  </div>
+</div>
+
+<script>
+const video = document.getElementById('video');
+const overlay = document.getElementById('overlay');
+const ctx = overlay.getContext('2d');
+const hud = document.getElementById('hud');
+const speechBox = document.getElementById('speech');
+const rawBox = document.getElementById('raw');
+
+let ws = null, stream = null, running = false, timer = null, lastSpoken = '', lastSpeakAt = 0;
+let voiceOn = true, audioCtx = null, lastLevel = 'none', zhVoice = null;
+
+const COLOR = { high: '#ff4d4f', mid: '#ffb020', low: '#35d07f', none: '#7d8fa1' };
+
+function log(lines) { rawBox.textContent = lines; }
+
+async function start() {
+  if (running) return;
+  // 借用这次点击解锁浏览器语音，否则后台返回的结果可能念不出来
+  if ('speechSynthesis' in window) {
+    const unlock = new SpeechSynthesisUtterance(' ');
+    unlock.volume = 0;
+    window.speechSynthesis.speak(unlock);
+  }
+  try {
+    stream = await navigator.mediaDevices.getUserMedia({
+      video: { facingMode: { ideal: 'environment' }, width: { ideal: 640 }, height: { ideal: 480 } },
+      audio: false
+    });
+  } catch (err) {
+    speechBox.textContent = '打不开摄像头：' + err.message;
+    return;
+  }
+  video.srcObject = stream;
+  await video.play();
+  await new Promise((r) => setTimeout(r, 300));
+  overlay.width = video.videoWidth || 640;
+  overlay.height = video.videoHeight || 480;
+
+  const proto = location.protocol === 'https:' ? 'wss' : 'ws';
+  ws = new WebSocket(`${proto}://${location.host}/ws/stream`);
+  ws.binaryType = 'arraybuffer';
+  ws.onopen = () => {
+    running = true;
+    sendConfig();
+    hud.textContent = '已连接，正在推帧';
+    loop();
+  };
+  ws.onmessage = (ev) => handle(JSON.parse(ev.data));
+  ws.onclose = () => { running = false; hud.textContent = '连接已断开'; };
+  ws.onerror = () => { hud.textContent = '连接出错'; };
+}
+
+function sendConfig() {
+  if (!ws || ws.readyState !== 1) return;
+  ws.send(JSON.stringify({
+    type: 'config',
+    camera_height: Number(document.getElementById('camHeight').value) || 1.45
+  }));
+}
+
+function stop() {
+  running = false;
+  if (timer) clearTimeout(timer);
+  if (ws) { try { ws.close(); } catch (e) {} ws = null; }
+  if (stream) { stream.getTracks().forEach((t) => t.stop()); stream = null; }
+  hud.textContent = '已停止';
+}
+
+const frame = document.createElement('canvas');
+frame.width = 640; frame.height = 480;
+const fctx = frame.getContext('2d');
+
+function loop() {
+  if (!running) return;
+  sendFrame();
+  timer = setTimeout(loop, 130);
+}
+
+function sendFrame() {
+  if (!ws || ws.readyState !== 1 || ws.bufferedAmount > 300000) return;
+  if (!video.videoWidth) return;
+  fctx.drawImage(video, 0, 0, frame.width, frame.height);
+  frame.toBlob((blob) => {
+    if (blob && ws && ws.readyState === 1) ws.send(blob);
+  }, 'image/jpeg', 0.65);
+}
+
+function handle(data) {
+  if (!data || data.type !== 'perception') return;
+  draw(data);
+  hud.textContent = `${data.frame.w}×${data.frame.h} · ${data.fps} fps · ${data.latency_ms} ms`;
+  document.getElementById('mFps').textContent = data.fps + ' fps';
+  document.getElementById('mLatency').textContent = data.latency_ms + ' ms';
+  document.getElementById('mAlert').textContent = data.alert.level;
+  document.getElementById('mSuggest').textContent = data.free_space.suggest || '-';
+  const front = data.free_space.front_clear;
+  document.getElementById('mFront').textContent = front == null ? '-' : front + ' 米';
+  const near = data.obstacles.find((o) => o.distance != null);
+  document.getElementById('mNearest').textContent =
+    near ? `${near.zh} ${near.distance}米（${near.side}）` : '无';
+
+  speechBox.textContent = data.speech;
+  speechBox.className = 'speech lv-' + data.alert.level;
+
+  const now = Date.now();
+  const idle = now - lastSpeakAt;
+  const levelChanged = data.alert.level !== lastLevel;
+  // 文字变了要念；文字没变但已经过了一段时间也重念一次，避免一直不出声
+  const shouldSpeak = data.speech !== lastSpoken || levelChanged || idle > 5000;
+  if (shouldSpeak && idle > 1200) {
+    lastSpoken = data.speech;
+    lastLevel = data.alert.level;
+    lastSpeakAt = now;
+    if (voiceOn) speak(data.speech);
+    beep(data.alert.pattern);
+  }
+  log(JSON.stringify({
+    alert: data.alert, speech: data.speech,
+    obstacles: data.obstacles.slice(0, 5), free_space: data.free_space,
+    ground_risk: data.ground_risk, traffic_light: data.traffic_light,
+    tactile_paving: data.tactile_paving, errors: data.errors
+  }, null, 2));
+}
+
+function draw(data) {
+  const w = overlay.width, h = overlay.height;
+  ctx.clearRect(0, 0, w, h);
+
+  // 扇区可通行条
+  const sectors = data.free_space.sectors || [];
+  const barW = w / Math.max(1, sectors.length);
+  sectors.forEach((s, i) => {
+    const d = Math.min(s.clear, 8);
+    const hgt = (d / 8) * 90;
+    ctx.fillStyle = d > 4 ? 'rgba(53,208,127,.28)' : d > 2 ? 'rgba(255,176,32,.28)' : 'rgba(255,77,79,.28)';
+    ctx.fillRect(i * barW + 2, h - hgt - 4, barW - 4, hgt);
+    ctx.fillStyle = '#dfe9f3';
+    ctx.font = '13px sans-serif';
+    ctx.fillText(`${s.side} ${d.toFixed(1)}m`, i * barW + 6, h - 8);
+  });
+
+  // 检测框
+  (data.obstacles || []).forEach((o) => {
+    const [x1, y1, x2, y2] = o.bbox;
+    const c = COLOR[o.risk] || COLOR.none;
+    ctx.strokeStyle = c;
+    ctx.lineWidth = 2;
+    ctx.strokeRect(x1, y1, x2 - x1, y2 - y1);
+    const label = `${o.zh}${o.distance != null ? ' ' + o.distance + 'm' : ''}`;
+    ctx.font = 'bold 14px sans-serif';
+    const tw = ctx.measureText(label).width + 10;
+    ctx.fillStyle = c;
+    ctx.fillRect(x1, Math.max(0, y1 - 20), tw, 19);
+    ctx.fillStyle = '#08120c';
+    ctx.fillText(label, x1 + 5, Math.max(14, y1 - 6));
+  });
+
+  // 地面突变提示
+  (data.ground_risk.breaks || []).forEach((b) => {
+    ctx.fillStyle = 'rgba(255,77,79,.85)';
+    ctx.font = 'bold 15px sans-serif';
+    ctx.fillText(`${b.side}${b.distance}m ${b.type_zh}`, 12, 40);
+  });
+
+  const light = data.traffic_light;
+  if (light && light.detected) {
+    ctx.fillStyle = light.color === 'red' ? '#ff4d4f' : light.color === 'green' ? '#35d07f' : '#ffd166';
+    ctx.beginPath();
+    ctx.arc(w - 28, 28, 12, 0, Math.PI * 2);
+    ctx.fill();
+  }
+}
+
+function pickVoice() {
+  if (!('speechSynthesis' in window)) return null;
+  const voices = window.speechSynthesis.getVoices() || [];
+  return voices.find((v) => /zh|Chinese/i.test(v.lang)) || null;
+}
+
+function speak(text) {
+  if (!('speechSynthesis' in window)) {
+    speechBox.textContent = text + '（这个浏览器不支持语音合成）';
+    return;
+  }
+  if (!zhVoice) zhVoice = pickVoice();
+  window.speechSynthesis.cancel();
+  const u = new SpeechSynthesisUtterance(text);
+  u.lang = 'zh-CN';
+  u.rate = 1.05;
+  if (zhVoice) u.voice = zhVoice;
+  u.onerror = (e) => {
+    hud.textContent = '语音失败: ' + (e.error || '未知');
+  };
+  window.speechSynthesis.speak(u);
+}
+
+if ('speechSynthesis' in window) {
+  window.speechSynthesis.onvoiceschanged = () => { zhVoice = pickVoice(); };
+  zhVoice = pickVoice();
+}
+
+function beep(pattern) {
+  if (!document.getElementById('chkBeep').checked || pattern === 'none') return;
+  try {
+    audioCtx = audioCtx || new (window.AudioContext || window.webkitAudioContext)();
+    const times = pattern === 'urgent' ? [0, 0.16, 0.32] : [0];
+    times.forEach((offset) => {
+      const osc = audioCtx.createOscillator();
+      const gain = audioCtx.createGain();
+      osc.frequency.value = pattern === 'urgent' ? 880 : 620;
+      gain.gain.setValueAtTime(0.0001, audioCtx.currentTime + offset);
+      gain.gain.exponentialRampToValueAtTime(0.18, audioCtx.currentTime + offset + 0.01);
+      gain.gain.exponentialRampToValueAtTime(0.0001, audioCtx.currentTime + offset + 0.12);
+      osc.connect(gain).connect(audioCtx.destination);
+      osc.start(audioCtx.currentTime + offset);
+      osc.stop(audioCtx.currentTime + offset + 0.14);
+    });
+  } catch (e) {}
+}
+
+document.getElementById('btnStart').onclick = start;
+document.getElementById('btnStop').onclick = stop;
+document.getElementById('btnVoice').onclick = (e) => {
+  voiceOn = !voiceOn;
+  e.target.textContent = '语音：' + (voiceOn ? '开' : '关');
+  e.target.classList.toggle('on', voiceOn);
+  if (!voiceOn && 'speechSynthesis' in window) window.speechSynthesis.cancel();
+};
+document.getElementById('camHeight').onchange = sendConfig;
+document.getElementById('btnTestVoice').onclick = () => {
+  speak('语音测试，正前方两米有椅子。');
+};
+</script>
+</body>
+</html>

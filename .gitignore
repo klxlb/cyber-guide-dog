@@ -1,0 +1,25 @@
+# 本机环境，不随源码发布
+.venv/
+# 云端 API Key 明文存在这里，绝对不能提交
+cloud_config.json
+android/local.properties
+android/.gradle/
+android/.idea/
+android/build/
+android/app/build/
+__pycache__/
+*.pyc
+logs/
+
+# 训练数据与产物（含真实路况画面，不要提交）
+datasets/
+runs/
+
+# 大模型权重不进仓库，需要的按 docs/训练指南.md 自行下载
+models/*.pt
+models/*.onnx
+# CLIP 权重 337 MB，超过 GitHub 单文件限制
+weights/
+
+# 打包产物
+*.apk

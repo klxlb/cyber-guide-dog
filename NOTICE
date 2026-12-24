@@ -1,0 +1,63 @@
+赛博导盲犬（Guide Vision）第三方组件声明
+==========================================
+
+本项目在别人的开源工作上继续做，按各许可证要求在此列出。
+
+
+一、盲道分割老师模型 yolo-seg.pt
+--------------------------------
+来源：AI-FanGe/OpenAIglasses_for_Navigation
+      https://github.com/AI-FanGe/OpenAIglasses_for_Navigation
+许可证：MIT
+版权所有：Copyright (c) 2025 AI-FanGe
+
+本项目的"老师带学生"训练方案依赖这份权重：
+先用它给真实走路视频自动标注，再训出手机上跑的小模型。
+
+以下为 MIT 许可证原文：
+
+MIT License
+
+Copyright (c) 2025 AI-FanGe
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+
+
+二、Ultralytics YOLO（检测与分割模型、训练框架）
+------------------------------------------------
+来源：https://github.com/ultralytics/ultralytics
+许可证：AGPL-3.0
+
+本项目用到的 yolo26n（检测）、yolo11n-seg（学生模型训练）均出自该框架。
+注意：AGPL-3.0 是强传染性许可证。分发包含这些权重的软件时，需要一并提供源码，
+不能做成闭源商业产品。本项目整体开源，符合该要求。
+
+
+三、Depth Anything V2（单目深度估计）
+-------------------------------------
+来源：https://github.com/DepthAnything/Depth-Anything-V2
+许可证：Apache-2.0
+使用文件：models/depth_anything_v2_small.onnx
+
+
+四、本项目自有代码
+------------------
+采用 MIT 许可证，全文见仓库根目录的 LICENSE 文件。
+
+自有代码指本仓库中自行编写和修改的部分，不含上述第三方组件及其权重。

@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 屏幕正中那个大圆点：未运行时是绿色“开始” -->
+<shape xmlns:android="http://schemas.android.com/apk/res/android"
+    android:shape="oval">
+    <solid android:color="#35D07F" />
+    <stroke
+        android:width="4dp"
+        android:color="#FFFFFF" />
+</shape>

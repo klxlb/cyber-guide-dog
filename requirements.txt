@@ -1,0 +1,53 @@
+# 电脑端依赖
+# 装法：
+#   python -m venv .venv
+#   .venv\Scripts\python.exe -m pip install -r requirements.txt
+#
+# 注意：torch 不在这里锁版本。显卡版和 CPU 版装法不一样，见文件末尾说明。
+
+# --- 服务 ---
+fastapi>=0.115
+uvicorn>=0.30
+websockets>=12
+python-multipart>=0.0.9
+
+# --- 视觉 ---
+numpy>=2.0
+opencv-python>=4.9
+pillow>=10.0
+
+# --- 推理 ---
+onnxruntime>=1.18          # 有 NVIDIA 显卡可换 onnxruntime-gpu；Windows 上另有 DirectML 版
+ultralytics>=8.4           # 检测 / 分割训练
+torch>=2.4                 # 见下方说明
+torchvision>=0.19
+
+# --- 其他 ---
+openai>=1.30               # 云端辅助（可选，不填 Key 就不会用到）
+requests>=2.31
+PyYAML>=6.0
+psutil>=5.9
+
+
+# ============================================================
+# torch 怎么装（这一段不能写进依赖列表，只能手动选一个）
+# ============================================================
+#
+# 1) 有 NVIDIA 显卡（训练快几十倍）
+#    pip install torch torchvision --index-url https://download.pytorch.org/whl/cu126
+#
+#    国内网络下不动的话，去阿里云镜像手动下 whl，再本地装：
+#    https://mirrors.aliyun.com/pytorch-wheels/cu126
+#    pip install --no-index --find-links <whl所在目录> torch torchvision
+#
+# 2) 只有 CPU
+#    pip install torch torchvision --index-url https://download.pytorch.org/whl/cpu
+#
+# 装完验证：
+#    python -c "import torch; print(torch.cuda.is_available())"
+#    输出 True 表示能用显卡，False 会用 CPU（能跑，训练慢一些）。
+#
+# 3) 深度模型想用显卡（Windows 专用，不依赖 CUDA）
+#    pip install onnxruntime-directml
+#
+# 服务启动时会打印 provider，看到 DmlExecutionProvider 就说明深度模型在显卡上跑。
