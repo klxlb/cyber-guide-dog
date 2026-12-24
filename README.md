@@ -10,6 +10,19 @@
 
 ---
 
+## 下载
+
+| 文件 | 用途 | 大小 |
+|---|---|---|
+| **[cyber-guide-dog-4.2.apk](https://github.com/klxlb/cyber-guide-dog/releases/latest/download/cyber-guide-dog-4.2.apk)** | 手机安装包（Android 8.0+ / arm64） | 44 MB |
+| **[cyber-guide-dog-service.exe](https://github.com/klxlb/cyber-guide-dog/releases/latest/download/cyber-guide-dog-service.exe)** | 电脑端服务（可选，Windows） | 170 KB |
+
+都在 [Releases](https://github.com/klxlb/cyber-guide-dog/releases) 页。源码用右上角 `Code → Download ZIP`，或 `git clone`。
+
+装法：手机允许「未知来源」→ 安装 APK → 允许相机和麦克风 → 说「启动」或点右下角圆钮。
+
+---
+
 ## 它是怎么说话的
 
 播报刻意做得**很少**。早期版本什么都念，真实反馈是"一直响，太吵，不敢走"。现在的规则：
