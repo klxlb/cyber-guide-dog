@@ -14,12 +14,12 @@
 
 | 文件 | 用途 | 大小 |
 |---|---|---|
-| **[cyber-guide-dog-4.2.apk](https://github.com/klxlb/cyber-guide-dog/releases/latest/download/cyber-guide-dog-4.2.apk)** | 手机安装包（Android 8.0+ / arm64） | 44 MB |
+| **[cyber-guide-dog-4.3.apk](https://github.com/klxlb/cyber-guide-dog/releases/latest/download/cyber-guide-dog-4.3.apk)** | 手机安装包（Android 8.0+ / arm64） | 53 MB |
 | **[cyber-guide-dog-service.exe](https://github.com/klxlb/cyber-guide-dog/releases/latest/download/cyber-guide-dog-service.exe)** | 电脑端服务（可选，Windows） | 170 KB |
 
 都在 [Releases](https://github.com/klxlb/cyber-guide-dog/releases) 页。源码用右上角 `Code → Download ZIP`，或 `git clone`。
 
-> 公开 Release 目前仍是 4.2；当前源码和本地构建版本为 **4.3**，加入本轮盲道、井盖更新，尚未发布到 Releases。
+> 当前最新版本 **4.3**：新增井盖识别、播报去抖、一键训练程序。明细见下方「更新记录」。
 
 装法：手机允许「未知来源」→ 安装 APK → 允许相机和麦克风 → 说「启动」或点右下角圆钮。
 
@@ -60,7 +60,7 @@
 
 ### 一、只用手机（最简单）
 
-公开 Release 可下载 `cyber-guide-dog-4.2.apk`（44 MB）；按当前源码本地构建则得到 `赛博导盲犬-4.3.apk`（约 54 MB）。两者都需要 Android 8.0+ / arm64，安装后：
+下载 `cyber-guide-dog-4.3.apk`（53 MB，Android 8.0+ / arm64），安装后：
 
 1. 允许相机和麦克风权限
 2. 说「启动」，或点右下角圆钮
