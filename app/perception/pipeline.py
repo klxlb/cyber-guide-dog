@@ -70,6 +70,9 @@ class PerceptionPipeline:
         self.s = settings
         self.detector = None
         self.depth = None
+        self.hazards = None
+        self._hazard_dets: list[dict] = []
+        self._hazard_tick = 0
         self.errors: list[str] = []
 
         try:
@@ -133,6 +136,17 @@ class PerceptionPipeline:
         except Exception as exc:
             print("盲道分割未启用:", exc, flush=True)
             self.blindpath = None
+
+        try:
+            from ..config import MODELS_DIR
+
+            hazard = MODELS_DIR / "road_hazards.pt"
+            if hazard.exists():
+                self.hazards = Detector(str(hazard), imgsz=512, conf=0.30)
+                print("井盖识别已启用:", hazard, flush=True)
+        except Exception as exc:
+            print("井盖识别未启用:", exc, flush=True)
+            self.hazards = None
 
     # ---------- 盲道 ----------
 
@@ -308,6 +322,14 @@ class PerceptionPipeline:
         depth_future = self.pool.submit(self.depth.infer, bgr) if self.depth else None
         if det_future is not None:
             dets = det_future.result()
+        if self.hazards is not None:
+            # 井盖不用每帧重算；车辆仍由主检测器负责，避免两个模型重复报同一辆车
+            if self._hazard_tick % 2 == 0:
+                self._hazard_dets = [
+                    d for d in self.hazards.detect(bgr) if d["label"] == "manhole_cover"
+                ]
+            self._hazard_tick += 1
+            dets = (dets or []) + self._hazard_dets
         self._empty_streak = 0 if dets else self._empty_streak + 1
         disp = depth_future.result() if depth_future else None
         return (dets or []), disp
@@ -669,9 +691,9 @@ class PerceptionPipeline:
         return picked
 
     def _build_speech(self, obstacles, breaks, light, paving, suggest) -> tuple[str, list[str]]:
-        """一句话说完最关键的信息，控制在两个短句以内。
+        """一句话说完最关键的信息，控制在三个短句以内。
 
-        要实时反复播报，句子太长会一直被下一句打断，所以只留最重要的一两件事：
+        要实时反复播报，句子太长会一直被下一句打断，所以只留最重要的两三件事：
         地面风险 > 最近的物体 > 红绿灯 > 盲道/更空的方向。
 
         返回 (整句话, 词序列)。词序列用于手机端用内置音频拼出来，不依赖系统语音引擎。
@@ -711,7 +733,7 @@ class PerceptionPipeline:
         if not pieces:
             return "前方暂时没有障碍。", ["前方暂时没有障碍"]
 
-        used = pieces[:2]
+        used = pieces[:3]
         text = "，".join("".join(p) for p in used) + "。"
         tokens = [t for p in used for t in p]
         return text, tokens

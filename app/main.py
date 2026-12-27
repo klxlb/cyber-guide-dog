@@ -182,6 +182,7 @@ def health():
         "frames": pipeline.frame_idx,
         "errors": pipeline.errors,
         "blind_path": getattr(pipeline, "_blind_info", {}),
+        "road_hazards": getattr(pipeline, "hazards", None) is not None,
         "config": settings.to_dict(),
     }
 

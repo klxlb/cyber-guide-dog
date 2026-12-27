@@ -27,7 +27,8 @@ class LocalPerception(context: Context) {
         const val MAX_DISTANCE = 15f
         const val NEAR_HIGH = 1.2f
         const val NEAR_MID = 3.0f
-        const val SPEAK_MAX_OBJECTS = 2
+        /** 一句话最多说几件事。三件是"听得完、记得住"的上限，再多就会挤掉下一句 */
+        const val SPEAK_MAX_OBJECTS = 3
         /** 手机上的距离是估算的，超过这个数误差太大，只念"有"，不念几米 */
         const val SPEAK_MAX_DISTANCE = 8.0
 
@@ -45,6 +46,18 @@ class LocalPerception(context: Context) {
     }
 
     private val detector = LocalDetector(context)
+    /** 井盖由单独的小模型补充；车辆标签参与训练以减少车轮误检，但播报仍走主检测器 */
+    private val hazards = LocalDetector(
+        context,
+        assetName = "models/road_hazards.onnx",
+        classNames = arrayOf(
+            "manhole_cover", "garbage", "car", "bicycle", "motorcycle", "bus", "truck",
+        ),
+        allowed = setOf("manhole_cover"),
+        zhNames = mapOf("manhole_cover" to "井盖"),
+    )
+    private var hazardDets: List<LocalDetector.Det> = emptyList()
+    private var hazardTick = 0
     /** 盲道分割：小模型，隔几帧跑一次，没有障碍时用来指路 */
     private val blind = LocalBlindPath(context)
     private var blindGuide: LocalBlindPath.Guide? = null
@@ -61,8 +74,13 @@ class LocalPerception(context: Context) {
     private var seen = HashMap<String, Int>()
     /** 上一帧有没有障碍：一路通畅时不再反复念"没有障碍" */
     private var hadObstacle = false
+    /** 连续多少帧没有可播障碍。抖一下不算"通畅"，否则会反复播"前方暂时没有障碍" */
+    private var emptyStreak = 0
+    /** 盲道方向最近几次的结果，取多数：手一抖就"直行↔向左靠"来回播是最吵的来源 */
+    private val blindHistory = ArrayDeque<String?>()
+    private var blindStable: String? = null
 
-    val loadMs: Long get() = detector.loadMs
+    val loadMs: Long get() = detector.loadMs + hazards.loadMs
 
     @Synchronized
     fun process(src: Bitmap, rotationDeg: Int = 0): JSONObject {
@@ -83,25 +101,36 @@ class LocalPerception(context: Context) {
         val rot = ((rotationDeg % 360) + 360) % 360
         val w = if (rot == 90 || rot == 270) src.height else src.width
         val h = if (rot == 90 || rot == 270) src.width else src.height
-        val dets = detector.detect(src, rot)
+        // 井盖模型隔帧跑，结果在两次推理之间复用；主检测器仍然每帧跑
+        if (hazardTick++ % 3 == 0) hazardDets = hazards.detect(src, rot, conf = 0.30f)
+        val dets = detector.detect(src, rot) + hazardDets
         val obstacles = buildObstacles(dets, w, h)
         // 盲道不用每帧看：分割比检测贵，隔三帧跑一次足够指路
         if (blind.available) {
             blindTick++
-            if (blindTick % 3 == 1) blindGuide = blind.analyze(src, rot)
+            if (blindTick % 3 == 1) {
+                blindGuide = blind.analyze(src, rot)
+                // 最近五次结果取多数，同一方向连续出现三次才认，避免边界上左右横跳
+                blindHistory.addLast(blind.guidanceOf(blindGuide))
+                while (blindHistory.size > 5) blindHistory.removeFirst()
+                val top = blindHistory.groupingBy { it }.eachCount().maxByOrNull { it.value }
+                if (top != null && top.value >= 3) blindStable = top.key
+            }
         }
         val speakable = speechView(obstacles, w, h)
         val speech = buildSpeech(speakable).toMutableMap()
 
-        // 一路通畅就闭嘴：只在"刚刚还有障碍、现在通了"时报一次
+        // 一路通畅就闭嘴；而且"通畅"要连续几帧都成立才算，画面抖一下不算
+        emptyStreak = if (speakable.isEmpty()) emptyStreak + 1 else 0
         val text = speech["text"] as String
-        if (speakable.isEmpty() && text == "前方暂时没有障碍。") {
-            if (!hadObstacle) {
+        if (text == "前方暂时没有障碍。") {
+            // 还在抖（没稳定），或者本来就一直通畅，都不念
+            if (emptyStreak < 4 || !hadObstacle) {
                 speech["text"] = ""
                 speech["tokens"] = emptyList<String>()
             }
         }
-        hadObstacle = speakable.isNotEmpty()
+        hadObstacle = speakable.isNotEmpty() || (hadObstacle && emptyStreak < 4)
 
         val level = speakable.maxByOrNull { RISK_ORDER[it.optString("risk")] ?: 0 }
             ?.optString("risk") ?: "none"
@@ -158,7 +187,9 @@ class LocalPerception(context: Context) {
         val objects = JSONArray()
         val tokens = ArrayList<String>()
         val used = HashSet<String>()
-        for (det in detector.detect(frame, lastRotation, conf = 0.30f).sortedByDescending { it.conf }) {
+        val found = detector.detect(frame, lastRotation, conf = 0.30f) +
+            hazards.detect(frame, lastRotation, conf = 0.25f)
+        for (det in found.sortedByDescending { it.conf }) {
             if (det.zh in used) continue
             used.add(det.zh)
             val side = sideOf(det.bbox, w, fx)
@@ -396,13 +427,14 @@ class LocalPerception(context: Context) {
         }
 
         if (pieces.isEmpty()) {
-            // 前方没东西可报时，退一步告诉盲人盲道在哪、要不要靠
-            blind.guidanceOf(blindGuide)?.let { guide ->
+            // 前方没东西可报时，退一步告诉盲人盲道在哪、要不要靠。
+            // 用多数表决后的结果，不然"直行"和"向左靠"会随手的抖动来回念
+            blindStable?.let { guide ->
                 return mapOf("text" to "$guide。", "tokens" to listOf(guide))
             }
             return mapOf("text" to "前方暂时没有障碍。", "tokens" to listOf("前方暂时没有障碍"))
         }
-        val used = pieces.take(2)
+        val used = pieces.take(SPEAK_MAX_OBJECTS)
         return mapOf(
             "text" to used.joinToString("，") { it.joinToString("") } + "。",
             "tokens" to used.flatten(),
@@ -422,6 +454,7 @@ class LocalPerception(context: Context) {
 
     fun close() {
         detector.close()
+        hazards.close()
         blind.close()
     }
 }

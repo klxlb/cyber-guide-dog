@@ -41,8 +41,8 @@ class Settings:
     enable_step_detect: bool = True
     enable_paving: bool = True
 
-    # 一次最多念几个物体，念太多盲人记不住
-    speak_max_objects: int = 2
+    # 一次最多念几个物体。三件是"听得完、记得住"的上限，再多就会挤掉下一句
+    speak_max_objects: int = 3
 
     def to_dict(self) -> dict:
         return asdict(self)

@@ -117,26 +117,57 @@ class Announcer(context: Context) {
 
     private var lastKey = ""
 
+    companion object {
+        /** 同一个短句的静默窗口：12 秒内说过就不再重复 */
+        private const val CLAUSE_HOLD_MS = 12000L
+        /** 风险等级排序，用于判断"是不是突然贴脸了" */
+        private val RISK = mapOf("none" to 0, "low" to 1, "mid" to 2, "high" to 3)
+        /** 方位词不参与比对：物体在"正前方↔左前方"边界抖动时不该被当成新内容 */
+        private val SIDE_WORDS = Regex("正前方|左前方|右前方|左侧|右侧|前方")
+    }
+
+    /** 每个短句最近一次播报的时刻，用来判断整句里还有没有新内容 */
+    private val clauseAt = HashMap<String, Long>()
+
     fun announce(text: String, pattern: String, level: String, tokens: List<String> = emptyList()) {
         if (text.isBlank()) return
         val now = SystemClock.elapsedRealtime()
 
-        // 只变距离不算新内容："正前方两米有行人"和"正前方三米有行人"是一回事，
-        // 否则人往前走一步就念一句，遇到人堆会一直说个不停
-        val key = text.replace(Regex("[一二两三四五六七八九十]+米"), "")
-            .replace("不到一米", "")
-        val urgent = pattern == "urgent"
+        // 拆成一个个短句再比较：画面轻轻一晃，"左前方有椅子，正前方有行人"就可能变成
+        // "正前方有行人，左前方有椅子"。内容一模一样只是换了顺序，不该再念一遍。
+        val clauses = text.trimEnd('。').split("，", "。")
+            .map { it.trim() }.filter { it.isNotEmpty() }
+        // 方位词和距离都不参与比对：
+        //   物体在"正前方↔左前方"边界上抖一下，不该再念一遍；
+        //   "正前方两米有行人"和"正前方三米有行人"也只是同一件事。
+        val keys = clauses.map { c ->
+            c.replace(SIDE_WORDS, "")
+                .replace(Regex("[一二两三四五六七八九十]+米"), "")
+                .replace("不到一米", "")
+        }
+        val fresh = keys.count { k ->
+            val at = clauseAt[k]
+            at == null || now - at > CLAUSE_HOLD_MS
+        }
+        // 只有"突然贴近到一米以内"才允许插队播报；
+        // 中风险↔高风险在边界上抖个不停时不再抢话，否则就是一路响
+        val grab = level == "high" && (RISK[lastLevel] ?: 0) <= 1 && text.contains("不到一米")
 
-        // 紧急情况最多 2.5 秒一句，普通提示 4 秒一句；同样的内容 12 秒内不再重复。
-        // 风险升级（level 变了）不受重复限制，靠近了要马上让人知道。
-        if (now - lastSpokeAt < (if (urgent) 2500 else 4000)) return
-        if (key == lastKey && level == lastLevel && now - lastSpokeAt < 12000) return
+        // 整句都在静默窗口内、也没有突然贴脸，就是画面在抖，不出声
+        if (fresh == 0 && !grab) return
+        // 紧急情况最多 2.5 秒一句，普通提示 4 秒一句，防止一路念个不停
+        if (now - lastSpokeAt < (if (pattern == "urgent") 2500 else 4000)) return
 
         lastSpokeAt = now
         lastText = text
-        lastKey = key
+        lastKey = text
         lastLevel = level
         lastAt = now
+        keys.forEach { clauseAt[it] = now }
+        // 长时间走动后清掉过期记录，避免表无限变大
+        if (clauseAt.size > 40) {
+            clauseAt.entries.removeAll { now - it.value > CLAUSE_HOLD_MS }
+        }
 
         // 只用提示音，不震动：手机放在口袋里一直震会让人发慌，
         // 而且分不清哪次更急，反而不如一句清楚的播报

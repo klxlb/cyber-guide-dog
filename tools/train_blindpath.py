@@ -107,7 +107,8 @@ def label(conf: float = 0.30, imgsz: int = 640, keep_empty: float = 0.15):
     raw = DATA / "raw"
     images = DATA / "images"
     labels = DATA / "labels"
-    for d in (images, labels):
+    preview = DATA / "preview"
+    for d in (images, labels, preview):
         if d.exists():
             shutil.rmtree(d)
         d.mkdir(parents=True)
@@ -124,6 +125,7 @@ def label(conf: float = 0.30, imgsz: int = 640, keep_empty: float = 0.15):
             continue
         res = model.predict(img, imgsz=imgsz, conf=conf, verbose=False)[0]
         lines = []
+        kept = []
         if res.masks is not None and len(res.masks.data) > 0:
             names = model.names or {}
             for poly, cls in zip(res.masks.xyn, res.boxes.cls):
@@ -146,16 +148,40 @@ def label(conf: float = 0.30, imgsz: int = 640, keep_empty: float = 0.15):
                     continue
                 coords = " ".join("%.5f %.5f" % (x, y) for x, y in poly)
                 lines.append("%d %s" % (cid, coords))
+                kept.append((cid, [(int(x * img.shape[1]), int(y * img.shape[0])) for x, y in poly]))
         # 保留少量"确实没有盲道"的负样本，否则模型会把地砖全当成盲道
         if not lines and random.random() > keep_empty:
             continue
         name = f.stem + ".txt"
         (labels / name).write_text("\n".join(lines), encoding="utf-8")
         shutil.copy(f, images / f.name)
+        if kept:
+            # 抽查用：认出来的盲道区域涂半透明蓝，边线描红。
+            # 自动标注不是百分百准，训练前应该看一眼这些预览
+            overlay = img.copy()
+            for cid, pts in kept:
+                cv2.fillPoly(overlay, [np.array(pts, np.int32)],
+                             (255, 200, 0) if cid == 0 else (0, 220, 120))
+                cv2.polylines(img, [np.array(pts, np.int32)], True, (0, 0, 255), 2)
+            vis = cv2.addWeighted(overlay, 0.35, img, 0.65, 0)
+            ok, buf = cv2.imencode(".jpg", vis, [int(cv2.IMWRITE_JPEG_QUALITY), 88])
+            if ok:
+                (preview / f.name).write_bytes(buf.tobytes())
         hit += 1 if lines else 0
         empty += 0 if lines else 1
 
+    if hit + empty == 0:
+        # 一张都没留下时用前几张当负样本。
+        # 否则数据集是空的，训练阶段会直接报错，用户看不懂原因
+        for f in files[:3]:
+            shutil.copy(f, images / f.name)
+            (labels / (f.stem + ".txt")).write_text("", encoding="utf-8")
+            empty += 1
+        print("警告: 这段视频里没识别到盲道，已留 %d 张空样本占位" % len(files[:3]))
+        print("如果是真实现场，检查一下镜头是否拍到了地面")
+
     print("标注完成: 有目标 %d 张, 空样本 %d 张 → %s" % (hit, empty, images))
+    print("标注预览:", preview)
     write_yaml()
 
 
@@ -165,7 +191,7 @@ def write_yaml():
     labels = DATA / "labels"
     files = sorted(images.glob("*.jpg"))
     if not files:
-        raise SystemExit("没有图片，先跑 label")
+        raise SystemExit("标注后没有留下任何图片：视频可能太短，或者镜头没拍到地面")
 
     def labeled(p: Path) -> bool:
         lab = labels / (p.stem + ".txt")
@@ -180,8 +206,10 @@ def write_yaml():
     random.shuffle(neg)
 
     def cut_of(items):
-        n = max(1, int(len(items) * 0.8)) if items else 0
-        return items[:n], items[n:] or items[:1]
+        if not items:
+            return [], []
+        n = max(1, int(len(items) * 0.8))
+        return items[:n], items[n:]
 
     p_tr, p_va = cut_of(pos)
     n_tr, n_va = cut_of(neg)
@@ -193,12 +221,26 @@ def write_yaml():
                 shutil.rmtree(d)
             d.mkdir(parents=True)
         for f in group:
+            if not f.exists():
+                continue
             shutil.move(str(f), str(idir / f.name))
             lab = labels / (f.stem + ".txt")
             if lab.exists():
                 shutil.move(str(lab), str(ldir / lab.name))
             else:
                 (ldir / (f.stem + ".txt")).write_text("", encoding="utf-8")
+
+    # 图片只有一两张时验证集会空，复制一份过去，否则训练阶段没法验证
+    if not list((DATA / "images" / "val").glob("*.jpg")):
+        train_imgs = list((DATA / "images" / "train").glob("*.jpg"))
+        if train_imgs:
+            f = train_imgs[0]
+            shutil.copy(str(f), str(DATA / "images" / "val" / f.name))
+            lab = DATA / "labels" / "train" / (f.stem + ".txt")
+            if lab.exists():
+                shutil.copy(str(lab), str(DATA / "labels" / "val" / lab.name))
+            else:
+                (DATA / "labels" / "val" / (f.stem + ".txt")).write_text("", encoding="utf-8")
 
     # 这一步必须在两个集合都搬完之后：ultralytics 会缓存标签列表，
     # 缓存里记着"验证集没有标签"就会一直按 0 指标算
@@ -268,7 +310,10 @@ def export(best: Path, imgsz: int = 320):
     size = Path(path).stat().st_size / 1e6
     dst = ROOT / "models" / "blindpath_nano.onnx"
     shutil.copy(path, dst)
-    print("已导出 %s（%.1f MB）→ %s" % (path, size, dst))
+    shutil.copy(best, ROOT / "models" / "blindpath_nano.pt")
+    asset = ROOT / "android" / "app" / "src" / "main" / "assets" / "models" / dst.name
+    shutil.copy(path, asset)
+    print("已导出 %s（%.1f MB）→ %s，并同步到 APK assets" % (path, size, dst))
 
 
 def main():
@@ -280,6 +325,7 @@ def main():
     ap.add_argument("--rotate", type=int, default=0, help="0/90/180/270，默认不转")
     ap.add_argument("--epochs", type=int, default=40)
     ap.add_argument("--imgsz", type=int, default=512)
+    ap.add_argument("--model", default="", help="继续训练时传上次 best.pt；留空则优先用现有学生模型")
     args = ap.parse_args()
     _guard_path()
     print("数据目录:", BASE)
@@ -293,7 +339,9 @@ def main():
     if args.stage in ("label", "all"):
         label()
     if args.stage in ("train", "all"):
-        best = train(epochs=args.epochs, imgsz=args.imgsz)
+        previous = ROOT / "models" / "blindpath_nano.pt"
+        base_model = args.model or (str(previous) if previous.exists() else "yolo11n-seg.pt")
+        best = train(epochs=args.epochs, imgsz=args.imgsz, model=base_model)
         if best.exists():
             export(best)
 

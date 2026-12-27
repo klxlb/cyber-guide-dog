@@ -11,13 +11,13 @@ android {
         applicationId = "com.guidevision.perception"
         minSdk = 26
         targetSdk = 35
-        versionCode = 6
-        versionName = "4.2"
+        versionCode = 7
+        versionName = "4.3"
 
         // 现在只有一个版本：手机上自己算。设置里仍可切到"用电脑识别"，
         // 但不用再单独出一个连电脑的包——两个包代码完全一样。
         buildConfigField("boolean", "DEFAULT_USE_PC", "false")
-        resValue("string", "app_name", "赛博导盲犬 4.2")
+        resValue("string", "app_name", "赛博导盲犬 4.3")
 
         // onnxruntime 带四种架构的动态库，只留手机用的 arm64，包体小一半多
         ndk {

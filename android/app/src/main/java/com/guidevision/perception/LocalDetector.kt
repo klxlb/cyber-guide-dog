@@ -23,7 +23,14 @@ import kotlin.math.roundToInt
  *
  * 输出与服务器 /api/frame 的字段保持一致，好让界面和播报直接复用。
  */
-class LocalDetector(context: Context, private val inputSize: Int = INPUT_SIZE) {
+class LocalDetector(
+    context: Context,
+    private val inputSize: Int = INPUT_SIZE,
+    private val assetName: String = "models/yolo26n.onnx",
+    private val classNames: Array<String>? = null,
+    private val allowed: Set<String> = ALLOWED,
+    private val zhNames: Map<String, String> = ZH,
+) {
 
     companion object {
         const val INPUT_SIZE = 416
@@ -64,7 +71,7 @@ class LocalDetector(context: Context, private val inputSize: Int = INPUT_SIZE) {
         val ON_GROUND = setOf(
             "person", "bicycle", "car", "motorcycle", "bus", "truck", "train",
             "dog", "cat", "bench", "chair", "dining table", "fire hydrant",
-            "potted plant", "backpack", "suitcase",
+            "potted plant", "backpack", "suitcase", "manhole_cover",
         )
 
         /** 桌面小物件的真实宽度（米），室内看不到地板时靠它把距离拉回来 */
@@ -100,7 +107,7 @@ class LocalDetector(context: Context, private val inputSize: Int = INPUT_SIZE) {
 
     init {
         val started = System.currentTimeMillis()
-        val bytes = context.assets.open("models/yolo26n.onnx").use { it.readBytes() }
+        val bytes = context.assets.open(assetName).use { it.readBytes() }
         val options = OrtSession.SessionOptions().apply {
             setIntraOpNumThreads(4)
             setOptimizationLevel(OrtSession.SessionOptions.OptLevel.ALL_OPT)
@@ -198,8 +205,8 @@ class LocalDetector(context: Context, private val inputSize: Int = INPUT_SIZE) {
             val x2 = (cx + bw / 2f - dx) / scale
             val y2 = (cy + bh / 2f - dy) / scale
 
-            val label = COCO[bestCls] ?: continue
-            if (label !in ALLOWED) continue
+            val label = (classNames ?: COCO).getOrNull(bestCls) ?: continue
+            if (label !in allowed) continue
 
             val boxW = x2 - x1
             val boxH = y2 - y1
@@ -219,7 +226,7 @@ class LocalDetector(context: Context, private val inputSize: Int = INPUT_SIZE) {
             cands.add(
                 Det(
                     label = label,
-                    zh = ZH[label] ?: "障碍物",
+                    zh = zhNames[label] ?: "障碍物",
                     conf = bestScore,
                     bbox = floatArrayOf(x1, y1, x2, y2),
                 )

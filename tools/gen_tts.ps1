@@ -18,9 +18,9 @@ $synth = New-Object System.Speech.Synthesis.SpeechSynthesizer
 $zh = $synth.GetInstalledVoices() | Where-Object { $_.VoiceInfo.Culture.Name -like "zh-*" } | Select-Object -First 1
 if (-not $zh) { throw "系统里没有中文语音，无法生成离线语音包" }
 $synth.SelectVoice($zh.VoiceInfo.Name)
-# 语速：-10~+10，0 是正常。走路时听的人没有余裕等，调到 3 听感接近日常快语速。
+# 语速：-10~+10，0 是正常。走路时听的人没有余裕等，6 接近正常语速的 1.6 倍。
 # 片段首尾的静音由 tools\trim_tts.py 再裁一遍，拼接时才不会一顿一顿的。
-$synth.Rate = 3
+$synth.Rate = 6
 
 $fmt = New-Object System.Speech.AudioFormat.SpeechAudioFormatInfo(16000, [System.Speech.AudioFormat.AudioBitsPerSample]::Sixteen, [System.Speech.AudioFormat.AudioChannel]::Mono)
 $manifest = @{}

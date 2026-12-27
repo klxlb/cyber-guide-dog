@@ -32,6 +32,7 @@ ZH_NAMES = {
     "book": "书",
     "potted plant": "花盆",
     "fire hydrant": "消防栓",
+    "manhole_cover": "井盖",
     "parking meter": "停车咪表",
     "skateboard": "滑板",
     "sports ball": "球",
@@ -87,6 +88,7 @@ ON_GROUND = {
     "person", "bicycle", "car", "motorcycle", "bus", "truck", "train",
     "dog", "cat", "horse", "sheep", "cow", "bench", "chair", "dining table",
     "fire hydrant", "parking meter", "potted plant", "backpack", "suitcase",
+    "manhole_cover",
 }
 
 # 只报跟走路真正有关系的类别。书、杯子、显示器这些桌面小东西小模型最爱认错
@@ -95,6 +97,7 @@ ALLOWED = {
     "person", "bicycle", "car", "motorcycle", "bus", "truck", "train",
     "dog", "cat", "bench", "chair", "dining table", "couch", "toilet",
     "potted plant", "backpack", "suitcase", "umbrella", "fire hydrant",
+    "manhole_cover",
     "tv", "laptop", "stop sign", "traffic light",
     "refrigerator", "sink",
     # 室内常见的绊脚物和日常用品
